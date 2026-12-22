@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulación Neumática – Prensa / Encoladora de Madera Balsa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top center, #172554 0%, #0b1120 45%, #060a14 100%);
+      color: #f1f5f9;
+      min-height: 100vh;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+    }
+    /* Animación fluida para flujo de aire en las líneas neumáticas */
+    .air-dash {
+      stroke-dasharray: 8 8;
+      animation: airFlow 0.55s linear infinite;
+    }
+    .air-dash-rev {
+      stroke-dasharray: 8 8;
+      animation: airFlowRev 0.55s linear infinite;
+    }
+    @keyframes airFlow {
+      from { stroke-dashoffset: 16; }
+      to   { stroke-dashoffset: 0; }
+    }
+    @keyframes airFlowRev {
+      from { stroke-dashoffset: 0; }
+      to   { stroke-dashoffset: 16; }
+    }
+    /* Brillo suave para los LEDs de las bobinas 24 VDC */
+    .led-glow-on {
+      filter: drop-shadow(0 0 6px #22c55e) drop-shadow(0 0 12px #16a34a);
+    }
+    .led-glow-off {
+      filter: none;
+    }
+    /* Panel de control metálico sutil */
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(51, 65, 85, 0.85);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body class="p-3 sm:p-6">
+  <div class="max-w-7xl mx-auto space-y-4">
+
+    <!-- ENCABEZADO Y BARRA DE CONTROLES -->
+    <header class="glass-panel rounded-2xl p-4 sm:p-5">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-semibold mb-2">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            Aplicación Industrial · Planta de Madera Balsa
+          </div>
+          <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+            Prensa Neumática de 4 Cilindros para Bloques / Tableros de Balsa
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-400 mt-1">
+            Tubo 80×40×4 mm · 8 Barras Ø25×600 mm · 8 Rodamientos LMH25LUU · Tela PTFE Adhesiva · 2 Válvulas 5/2 + Derivación QSY
+          </p>
+        </div>
+
+        <!-- Controles interactivos -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <button id="btnPlay" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-slate-950 font-bold text-xs sm:text-sm transition shadow-lg shadow-sky-500/20">
+            <span id="playIcon">⏸</span>
+            <span id="playLabel">Pausar</span>
+          </button>
+
+          <button id="btnStep" class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-semibold text-xs sm:text-sm transition active:scale-95">
+            ⏭ Siguiente fase
+          </button>
+
+          <!-- Selector de velocidad -->
+          <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700">
+            <span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Vel.</span>
+            <input id="speedSlider" type="range" min="0.4" max="2.2" step="0.2" value="1" class="w-20 sm:w-24 accent-sky-400 cursor-pointer" />
+            <span id="speedVal" class="mono text-xs font-bold text-sky-300 w-9 text-right">1.0×</span>
+          </div>
+
+          <!-- Toggle DSBC-50 vs DSBC-32 -->
+          <div class="inline-flex rounded-xl p-1 bg-slate-900 border border-slate-700">
+            <button id="btnDSBC50" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition">
+              DSBC-50-400
+            </button>
+            <button id="btnDSBC32" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">
+              DSBC-32-400
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- TELEMETRÍA EN VIVO -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="glass-panel rounded-xl p-3.5 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Fase del Ciclo</div>
+          <div id="telPhase" class="text-base sm:text-lg font-extrabold text-amber-300 mt-0.5">AVANCE</div>
+        </div>
+        <div id="phaseDot" class="w-3.5 h-3.5 rounded-full bg-amber-400 shadow-lg shadow-amber-400/50"></div>
+      </div>
+
+      <div class="glass-panel rounded-xl p-3.5 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Bobinas 24 VDC</div>
+          <div id="telSolenoid" class="mono text-base sm:text-lg font-bold text-emerald-400 mt-0.5">ON (Energizadas)</div>
+        </div>
+        <div id="solLedDash" class="w-3.5 h-3.5 rounded-full bg-emerald-400 shadow-lg shadow-emerald-400/60"></div>
+      </div>
+
+      <div class="glass-panel rounded-xl p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Presión de Trabajo</div>
+        <div class="mono text-base sm:text-lg font-bold text-sky-300 mt-0.5">6.0 bar <span class="text-xs font-normal text-slate-400">(~87 psi)</span></div>
+      </div>
+
+      <div class="glass-panel rounded-xl p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Fuerza (Cilindro / Grupo)</div>
+        <div class="mono text-base sm:text-lg font-bold text-white mt-0.5">
+          <span id="telForceSingle">~118 kgf</span>
+          <span class="text-xs font-normal text-emerald-400">/ <span id="telForceGroup">~236 kgf</span> por plato</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- DIAGRAMA SVG MECÁNICO Y NEUMÁTICO -->
+    <section class="glass-panel rounded-2xl p-3 sm:p-5 overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs text-slate-400">
+        <div class="flex items-center gap-4">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span> Línea de avance (Puerto 4 → QSY)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-teal-400"></span> Línea de retorno (Puerto 2 → QSY)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span> Tela PTFE Adhesiva</span>
+        </div>
+        <span class="mono text-[11px] text-slate-400">Carrera: <strong id="telStroke" class="text-sky-300">0 mm</strong> / 400 mm</span>
+      </div>
+
+      <div class="w-full rounded-xl bg-slate-950/90 border border-slate-800 p-2 overflow-x-auto">
+        <svg id="machineSvg" viewBox="0 0 1120 620" class="w-full h-auto min-w-[760px]" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <!-- Gradiente metálico para ejes cromados Ø25 -->
+            <linearGradient id="chromeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#475569" />
+              <stop offset="28%" stop-color="#f8fafc" />
+              <stop offset="55%" stop-color="#cbd5e1" />
+              <stop offset="85%" stop-color="#64748b" />
+              <stop offset="100%" stop-color="#334155" />
+            </linearGradient>
+
+            <!-- Gradiente para camisas de cilindros -->
+            <linearGradient id="cylBodyGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#1e293b" />
+              <stop offset="25%" stop-color="#94a3b8" />
+              <stop offset="50%" stop-color="#cbd5e1" />
+              <stop offset="80%" stop-color="#64748b" />
+              <stop offset="100%" stop-color="#1e293b" />
+            </linearGradient>
+
+            <!-- Gradiente para vigas estructurales 80x40x4 -->
+            <linearGradient id="beamGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#475569" />
+              <stop offset="50%" stop-color="#1e293b" />
+              <stop offset="100%" stop-color="#0f172a" />
+            </linearGradient>
+
+            <!-- Textura realista de madera balsa -->
+            <pattern id="balsaGrain" width="48" height="24" patternUnits="userSpaceOnUse">
+              <rect width="48" height="24" fill="#e6c89c" />
+              <path d="M0 5 Q12 3 24 6 T48 5" stroke="#c89e66" stroke-width="1" fill="none" opacity="0.7" />
+              <path d="M0 12 Q16 14 32 11 T48 13" stroke="#b98b52" stroke-width="0.9" fill="none" opacity="0.6" />
+              <path d="M0 19 Q12 17 24 20 T48 19" stroke="#d1aa72" stroke-width="1.1" fill="none" opacity="0.75" />
+              <line x1="0" y1="23.5" x2="48" y2="23.5" stroke="#a67c44" stroke-width="0.6" opacity="0.4" />
+            </pattern>
+
+            <!-- Gradiente PTFE térmico -->
+            <linearGradient id="ptfeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#d97706" />
+              <stop offset="50%" stop-color="#fbbf24" />
+              <stop offset="100%" stop-color="#b45309" />
+            </linearGradient>
+
+            <!-- Gradiente bronce silenciadores -->
+            <linearGradient id="bronzeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#78350f" />
+              <stop offset="45%" stop-color="#d97706" />
+              <stop offset="100%" stop-color="#451a03" />
+            </linearGradient>
+
+            <!-- Rejilla de fondo industrial -->
+            <pattern id="gridBg" width="32" height="32" patternUnits="userSpaceOnUse">
+              <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e293b" stroke-width="0.7" />
+            </pattern>
+          </defs>
+
+          <!-- Fondo rejilla -->
+          <rect width="1120" height="620" fill="url(#gridBg)" rx="10" />
+
+          <!-- ==================== ESTRUCTURA PRINCIPAL ==================== -->
+          <!-- Columnas laterales -->
+          <rect x="46" y="42" width="22" height="328" fill="url(#beamGrad)" stroke="#64748b" stroke-width="1.2" />
+          <rect x="1052" y="42" width="22" height="328" fill="url(#beamGrad)" stroke="#64748b" stroke-width="1.2" />
+
+          <!-- Viga superior: Tubo rectangular 80x40x4 mm -->
+          <rect x="42" y="18" width="1036" height="30" rx="4" fill="url(#beamGrad)" stroke="#64748b" stroke-width="1.5" />
+          <text x="560" y="37" fill="#e2e8f0" font-size="11.5" font-weight="700" text-anchor="middle" letter-spacing="0.5">
+            PUENTE SUPERIOR FIJO — Tubo rectangular 80×40×4 mm
+          </text>
+
+          <!-- Viga inferior (Mesa fija): Tubo rectangular 80x40x4 mm -->
+          <rect x="42" y="362" width="1036" height="30" rx="4" fill="url(#beamGrad)" stroke="#64748b" stroke-width="1.5" />
+          <text x="560" y="381" fill="#e2e8f0" font-size="11.5" font-weight="700" text-anchor="middle" letter-spacing="0.5">
+            MESA ESTRUCTURAL INFERIOR — Tubo rectangular 80×40×4 mm
+          </text>
+
+          <!-- Etiqueta lateral de ejes -->
+          <text x="560" y="399" fill="#94a3b8" font-size="9.5" text-anchor="middle">
+            8× Barras lineales cromadas Ø25×600 mm (2 por cilindro) · Absorben toda la carga lateral y evitan flexión del vástago
+          </text>
+
+          <!-- ==================== 8 BARRAS LINEALES Ø25×600 mm ==================== -->
+          <!-- Grupo 1 (Estación C1 y C2) -->
+          <rect x="118" y="48" width="12" height="314" fill="url(#chromeGrad)" stroke="#334155" stroke-width="0.7" />
+          <rect x="260" y="48" width="12" height="314" fill="url(#chromeGrad)" stroke="#334155" stroke-width="0.7" />
+          <rect x="358" y="48" width="12" height="314" fill="url(#chromeGrad)" stroke="#334155" stroke-width="0.7" />
+          <rect x="500" y="48" width="12" height="314" fill="url(#chromeGrad)" stroke="#334155" stroke-width="0.7" />
+          <!-- Grupo 2 (Estación C3 y C4) -->
+          <rect x="608" y="48" width="12" height="314" fill="url(#chromeGrad)" stroke="#334155" stroke-width="0.7" />
+          <rect x="750" y="48" width="12" height="314" fill="url(#chromeGrad)" stroke="#334155" stroke-width="0.7" />
+          <rect x="848" y="48" width="12" height="314" fill="url(#chromeGrad)" stroke="#334155" stroke-width="0.7" />
+          <rect x="990" y="48" width="12" height="314" fill="url(#chromeGrad)" stroke="#334155" stroke-width="0.7" />
+
+          <!-- ==================== BLOQUES DE MADERA BALSA (COMPRESIBLES) ==================== -->
+          <!-- Grupo 1 Balsa -->
+          <g id="balsaGroup1" transform="translate(0, 0)">
+            <rect x="135" y="318" width="360" height="44" rx="2" fill="url(#balsaGrain)" stroke="#92400e" stroke-width="1.5" />
+            <!-- Líneas de láminas de balsa encoladas -->
+            <line x1="135" y1="333" x2="495" y2="333" stroke="#78350f" stroke-width="1" stroke-dasharray="4 2" opacity="0.7" />
+            <line x1="135" y1="347" x2="495" y2="347" stroke="#78350f" stroke-width="1" stroke-dasharray="4 2" opacity="0.7" />
+            <rect x="232" y="328" width="166" height="22" rx="4" fill="rgba(15,23,42,0.72)" />
+            <text x="315" y="343" fill="#fde68a" font-size="10.5" font-weight="700" text-anchor="middle">BLOQUE / PANEL DE BALSA #1</text>
+          </g>
+
+          <!-- Grupo 2 Balsa -->
+          <g id="balsaGroup2" transform="translate(0, 0)">
+            <rect x="625" y="318" width="360" height="44" rx="2" fill="url(#balsaGrain)" stroke="#92400e" stroke-width="1.5" />
+            <line x1="625" y1="333" x2="985" y2="333" stroke="#78350f" stroke-width="1" stroke-dasharray="4 2" opacity="0.7" />
+            <line x1="625" y1="347" x2="985" y2="347" stroke="#78350f" stroke-width="1" stroke-dasharray="4 2" opacity="0.7" />
+            <rect x="722" y="328" width="166" height="22" rx="4" fill="rgba(15,23,42,0.72)" />
+            <text x="805" y="343" fill="#fde68a" font-size="10.5" font-weight="700" text-anchor="middle">BLOQUE / PANEL DE BALSA #2</text>
+          </g>
+
+          <!-- Indicadores visuales de presión al prensar -->
+          <g id="clampFx" opacity="0">
+            <text x="315" y="309" fill="#fbbf24" font-size="10" font-weight="800" text-anchor="middle">▼ PRENSANDO / CURANDO (~236 kgf) ▼</text>
+            <text x="805" y="309" fill="#fbbf24" font-size="10" font-weight="800" text-anchor="middle">▼ PRENSANDO / CURANDO (~236 kgf) ▼</text>
+          </g>
+
+          <!-- ==================== 4 CILINDROS NEUMÁTICOS (C400) ==================== -->
+          <!-- C1 -->
+          <g id="cyl1Group">
+            <rect x="166" y="48" width="58" height="106" rx="4" fill="url(#cylBodyGrad)" stroke="#475569" stroke-width="1.8" />
+            <rect x="162" y="48" width="66" height="12" rx="2" fill="#334155" stroke="#64748b" />
+            <rect x="162" y="142" width="66" height="12" rx="2" fill="#334155" stroke="#64748b" />
+            <text x="195" y="96" fill="#0f172a" font-size="12" font-weight="800" text-anchor="middle">C1</text>
+            <text class="svgCylLabel" x="195" y="112" fill="#0f172a" font-size="8.5" font-weight="700" text-anchor="middle">Ø50 · 400mm</text>
+          </g>
+          <!-- C2 -->
+          <g id="cyl2Group">
+            <rect x="406" y="48" width="58" height="106" rx="4" fill="url(#cylBodyGrad)" stroke="#475569" stroke-width="1.8" />
+            <rect x="402" y="48" width="66" height="12" rx="2" fill="#334155" stroke="#64748b" />
+            <rect x="402" y="142" width="66" height="12" rx="2" fill="#334155" stroke="#64748b" />
+            <text x="435" y="96" fill="#0f172a" font-size="12" font-weight="800" text-anchor="middle">C2</text>
+            <text class="svgCylLabel" x="435" y="112" fill="#0f172a" font-size="8.5" font-weight="700" text-anchor="middle">Ø50 · 400mm</text>
+          </g>
+          <!-- C3 -->
+          <g id="cyl3Group">
+            <rect x="656" y="48" width="58" height="106" rx="4" fill="url(#cylBodyGrad)" stroke="#475569" stroke-width="1.8" />
+            <rect x="652" y="48" width="66" height="12" rx="2" fill="#334155" stroke="#64748b" />
+            <rect x="652" y="142" width="66" height="12" rx="2" fill="#334155" stroke="#64748b" />
+            <text x="685" y="96" fill="#0f172a" font-size="12" font-weight="800" text-anchor="middle">C3</text>
+            <text class="svgCylLabel" x="685" y="112" fill="#0f172a" font-size="8.5" font-weight="700" text-anchor="middle">Ø50 · 400mm</text>
+          </g>
+          <!-- C4 -->
+          <g id="cyl4Group">
+            <rect x="896" y="48" width="58" height="106" rx="4" fill="url(#cylBodyGrad)" stroke="#475569" stroke-width="1.8" />
+            <rect x="892" y="48" width="66" height="12" rx="2" fill="#334155" stroke="#64748b" />
+            <rect x="892" y="142" width="66" height="12" rx="2" fill="#334155" stroke="#64748b" />
+            <text x="925" y="96" fill="#0f172a" font-size="12" font-weight="800" text-anchor="middle">C4</text>
+            <text class="svgCylLabel" x="925" y="112" fill="#0f172a" font-size="8.5" font-weight="700" text-anchor="middle">Ø50 · 400mm</text>
+          </g>
+
+          <!-- Vástagos cromados animados -->
+          <rect id="rod1" x="187" y="154" width="16" height="34" fill="url(#chromeGrad)" stroke="#334155" stroke-width="1" />
+          <rect id="rod2" x="427" y="154" width="16" height="34" fill="url(#chromeGrad)" stroke="#334155" stroke-width="1" />
+          <rect id="rod3" x="677" y="154" width="16" height="34" fill="url(#chromeGrad)" stroke="#334155" stroke-width="1" />
+          <rect id="rod4" x="917" y="154" width="16" height="34" fill="url(#chromeGrad)" stroke="#334155" stroke-width="1" />
+
+          <!-- ==================== PLATOS MÓVILES + 8 RODAMIENTOS LMH25LUU + PTFE ==================== -->
+          <!-- Plato Móvil Grupo 1 -->
+          <g id="platen1" transform="translate(0, 0)">
+            <!-- Cuerpo del plato -->
+            <rect x="108" y="188" width="414" height="26" rx="4" fill="#0284c7" stroke="#38bdf8" stroke-width="1.6" />
+            <text x="315" y="205" fill="#f8fafc" font-size="10.5" font-weight="800" text-anchor="middle">
+              PLATO MÓVIL GRUPO 1 · Válvula #1 (C1 + C2 en paralelo)
+            </text>
+            <!-- Cinta Tela PTFE Adhesiva en la base del plato -->
+            <rect x="128" y="214" width="374" height="10" rx="2" fill="url(#ptfeGrad)" stroke="#fef08a" stroke-width="0.8" />
+            <text x="315" y="222" fill="#451a03" font-size="7.5" font-weight="800" text-anchor="middle">TELA PTFE ADHESIVA (ANTIADHERENTE / ENCOLADO)</text>
+
+            <!-- 4 Rodamientos LMH25LUU -->
+            <g>
+              <rect x="111" y="168" width="26" height="52" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+              <rect x="106" y="188" width="36" height="7" rx="1.5" fill="#38bdf8" />
+              <text x="124" y="162" fill="#7dd3fc" font-size="7.5" font-weight="700" text-anchor="middle">LMH25LUU</text>
+            </g>
+            <g>
+              <rect x="253" y="168" width="26" height="52" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+              <rect x="248" y="188" width="36" height="7" rx="1.5" fill="#38bdf8" />
+              <text x="266" y="162" fill="#7dd3fc" font-size="7.5" font-weight="700" text-anchor="middle">LMH25LUU</text>
+            </g>
+            <g>
+              <rect x="351" y="168" width="26" height="52" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+              <rect x="346" y="188" width="36" height="7" rx="1.5" fill="#38bdf8" />
+              <text x="364" y="162" fill="#7dd3fc" font-size="7.5" font-weight="700" text-anchor="middle">LMH25LUU</text>
+            </g>
+            <g>
+              <rect x="493" y="168" width="26" height="52" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5" />
+              <rect x="488" y="188" width="36" height="7" rx="1.5" fill="#38bdf8" />
+              <text x="506" y="162" fill="#7dd3fc" font-size="7.5" font-weight="700" text-anchor="middle">LMH25LUU</text>
+            </g>
+          </g>
+
+          <!-- Plato Móvil Grupo 2 -->
+          <g id="platen2" transform="translate(0, 0)">
+            <rect x="598" y="188" width="414" height="26" rx="4" fill="#0d9488" stroke="#2dd4bf" stroke-width="1.6" />
+            <text x="805" y="205" fill="#f8fafc" font-size="10.5" font-weight="800" text-anchor="middle">
+              PLATO MÓVIL GRUPO 2 · Válvula #2 (C3 + C4 en paralelo)
+            </text>
+            <!-- Cinta Tela PTFE Adhesiva -->
+            <rect x="618" y="214" width="374" height="10" rx="2" fill="url(#ptfeGrad)" stroke="#fef08a" stroke-width="0.8" />
+            <text x="805" y="222" fill="#451a03" font-size="7.5" font-weight="800" text-anchor="middle">TELA PTFE ADHESIVA (ANTIADHERENTE / ENCOLADO)</text>
+
+            <!-- 4 Rodamientos LMH25LUU -->
+            <g>
+              <rect x="601" y="168" width="26" height="52" rx="3" fill="#0f172a" stroke="#2dd4bf" stroke-width="1.5" />
+              <rect x="596" y="188" width="36" height="7" rx="1.5" fill="#2dd4bf" />
+              <text x="614" y="162" fill="#5eead4" font-size="7.5" font-weight="700" text-anchor="middle">LMH25LUU</text>
+            </g>
+            <g>
+              <rect x="743" y="168" width="26" height="52" rx="3" fill="#0f172a" stroke="#2dd4bf" stroke-width="1.5" />
+              <rect x="738" y="188" width="36" height="7" rx="1.5" fill="#2dd4bf" />
+              <text x="756" y="162" fill="#5eead4" font-size="7.5" font-weight="700" text-anchor="middle">LMH25LUU</text>
+            </g>
+            <g>
+              <rect x="841" y="168" width="26" height="52" rx="3" fill="#0f172a" stroke="#2dd4bf" stroke-width="1.5" />
+              <rect x="836" y="188" width="36" height="7" rx="1.5" fill="#2dd4bf" />
+              <text x="854" y="162" fill="#5eead4" font-size="7.5" font-weight="700" text-anchor="middle">LMH25LUU</text>
+            </g>
+            <g>
+              <rect x="983" y="168" width="26" height="52" rx="3" fill="#0f172a" stroke="#2dd4bf" stroke-width="1.5" />
+              <rect x="978" y="188" width="36" height="7" rx="1.5" fill="#2dd4bf" />
+              <text x="996" y="162" fill="#5eead4" font-size="7.5" font-weight="700" text-anchor="middle">LMH25LUU</text>
+            </g>
+          </g>
+
+          <!-- ==================== CIRCUITO NEUMÁTICO INFERIOR ==================== -->
+          <!-- Separador sutil -->
+          <line x1="42" y1="415" x2="1078" y2="415" stroke="#334155" stroke-width="1" stroke-dasharray="6 6" />
+          <text x="560" y="432" fill="#64748b" font-size="10" font-weight="700" text-anchor="middle" letter-spacing="1.2">
+            CIRCUITO NEUMÁTICO DE CONTROL — 2× ELECTROVÁLVULAS 5/2 MONOESTABLES + DERIVACIONES QSY-1/4-8
+          </text>
+
+          <!-- Línea principal de alimentación 6.0 bar (Ø10 mm) -->
+          <path d="M 105 568 L 805 568" stroke="#0284c7" stroke-width="5" fill="none" opacity="0.8" />
+          <path d="M 315 568 L 315 544" stroke="#0284c7" stroke-width="4" fill="none" />
+          <path d="M 805 568 L 805 544" stroke="#0284c7" stroke-width="4" fill="none" />
+          <!-- Fuente de aire -->
+          <rect x="28" y="546" width="110" height="44" rx="8" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.5" />
+          <text x="83" y="566" fill="#e0f2fe" font-size="10.5" font-weight="800" text-anchor="middle">AIRE 6.0 bar</text>
+          <text x="83" y="581" fill="#7dd3fc" font-size="9" text-anchor="middle">Tubo Ø10 mm</text>
+
+          <!-- MANGUERAS ANIMADAS: Válvula 1 → QSY → C1 y C2 -->
+          <!-- Avance (Puerto 4 → QSY) -->
+          <path id="v1AdvPipe" d="M 262 478 L 262 454 L 195 454 L 195 438 M 262 454 L 415 454 L 415 438" stroke="#38bdf8" stroke-width="3.2" fill="none" opacity="0.3" />
+          <!-- Retorno (Puerto 2 → QSY) -->
+          <path id="v1RetPipe" d="M 368 478 L 368 462 L 220 462 L 220 442 M 368 462 L 455 462 L 455 442" stroke="#2dd4bf" stroke-width="2.8" fill="none" opacity="0.3" />
+
+          <!-- MANGUERAS ANIMADAS: Válvula 2 → QSY → C3 y C4 -->
+          <path id="v2AdvPipe" d="M 752 478 L 752 454 L 685 454 L 685 438 M 752 454 L 905 454 L 905 438" stroke="#38bdf8" stroke-width="3.2" fill="none" opacity="0.3" />
+          <path id="v2RetPipe" d="M 858 478 L 858 462 L 710 462 L 710 442 M 858 462 L 945 462 L 945 442" stroke="#2dd4bf" stroke-width="2.8" fill="none" opacity="0.3" />
+
+          <!-- ELECTROVÁLVULA #1 (Grupo 1: C1 + C2) -->
+          <g transform="translate(195, 480)">
+            <rect x="0" y="0" width="240" height="64" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="2" />
+            <!-- LED Bobina 24 VDC -->
+            <circle id="ledV1" cx="22" cy="22" r="7" fill="#22c55e" class="led-glow-on" />
+            <text x="36" y="26" fill="#e2e8f0" font-size="11" font-weight="800">VÁLVULA 5/2 #1 (24 VDC)</text>
+            <text x="120" y="44" fill="#94a3b8" font-size="9.5" text-anchor="middle">Controla C1 + C2 en paralelo</text>
+            <!-- Racores QSY en puertos 4 y 2 -->
+            <polygon points="67,0 53,-18 81,-18" fill="#0284c7" stroke="#7dd3fc" stroke-width="1" />
+            <text x="67" y="-23" fill="#7dd3fc" font-size="8.5" font-weight="700" text-anchor="middle">QSY-1/4-8 (Pto 4)</text>
+            <polygon points="173,0 159,-18 187,-18" fill="#0d9488" stroke="#5eead4" stroke-width="1" />
+            <text x="173" y="-23" fill="#5eead4" font-size="8.5" font-weight="700" text-anchor="middle">QSY-1/4-8 (Pto 2)</text>
+            <!-- Silenciadores de bronce AMTE -->
+            <rect x="44" y="64" width="16" height="22" rx="3" fill="url(#bronzeGrad)" stroke="#f59e0b" stroke-width="0.6" />
+            <text x="52" y="97" fill="#f59e0b" font-size="8" font-weight="700" text-anchor="middle">AMTE 3</text>
+            <rect x="180" y="64" width="16" height="22" rx="3" fill="url(#bronzeGrad)" stroke="#f59e0b" stroke-width="0.6" />
+            <text x="188" y="97" fill="#f59e0b" font-size="8" font-weight="700" text-anchor="middle">AMTE 5</text>
+            <!-- Entrada 1 -->
+            <text x="120" y="59" fill="#38bdf8" font-size="8" font-weight="700" text-anchor="middle">Pto 1 (QS-1/4-10)</text>
+          </g>
+
+          <!-- ELECTROVÁLVULA #2 (Grupo 2: C3 + C4) -->
+          <g transform="translate(685, 480)">
+            <rect x="0" y="0" width="240" height="64" rx="8" fill="#1e293b" stroke="#2dd4bf" stroke-width="2" />
+            <!-- LED Bobina 24 VDC -->
+            <circle id="ledV2" cx="22" cy="22" r="7" fill="#22c55e" class="led-glow-on" />
+            <text x="36" y="26" fill="#e2e8f0" font-size="11" font-weight="800">VÁLVULA 5/2 #2 (24 VDC)</text>
+            <text x="120" y="44" fill="#94a3b8" font-size="9.5" text-anchor="middle">Controla C3 + C4 en paralelo</text>
+            <!-- Racores QSY en puertos 4 y 2 -->
+            <polygon points="67,0 53,-18 81,-18" fill="#0284c7" stroke="#7dd3fc" stroke-width="1" />
+            <text x="67" y="-23" fill="#7dd3fc" font-size="8.5" font-weight="700" text-anchor="middle">QSY-1/4-8 (Pto 4)</text>
+            <polygon points="173,0 159,-18 187,-18" fill="#0d9488" stroke="#5eead4" stroke-width="1" />
+            <text x="173" y="-23" fill="#5eead4" font-size="8.5" font-weight="700" text-anchor="middle">QSY-1/4-8 (Pto 2)</text>
+            <!-- Silenciadores de bronce AMTE -->
+            <rect x="44" y="64" width="16" height="22" rx="3" fill="url(#bronzeGrad)" stroke="#f59e0b" stroke-width="0.6" />
+            <text x="52" y="97" fill="#f59e0b" font-size="8" font-weight="700" text-anchor="middle">AMTE 3</text>
+            <rect x="180" y="64" width="16" height="22" rx="3" fill="url(#bronzeGrad)" stroke="#f59e0b" stroke-width="0.6" />
+            <text x="188" y="97" fill="#f59e0b" font-size="8" font-weight="700" text-anchor="middle">AMTE 5</text>
+            <!-- Entrada 1 -->
+            <text x="120" y="59" fill="#2dd4bf" font-size="8" font-weight="700" text-anchor="middle">Pto 1 (QS-1/4-10)</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- TARJETAS INFORMATIVAS ADAPTADAS A PLANTA DE BALSA -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <article class="glass-panel rounded-2xl p-4 border-t-4 border-t-amber-400">
+        <h3 class="text-sm font-extrabold text-amber-300 mb-2 flex items-center gap-2">
+          <span>🪵</span> Aplicación en Planta de Balsa
+        </h3>
+        <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+          Diseñada para <strong>prensado y encolado de bloques o tableros de madera balsa</strong> (laminados en bloque o paneles). La <strong>tela PTFE adhesiva</strong> evita que la cola o resina caliente se adhiera al plato móvil, permitiendo desmolde limpio y rápido en cada ciclo.
+        </p>
+      </article>
+
+      <article class="glass-panel rounded-2xl p-4 border-t-4 border-t-sky-400">
+        <h3 class="text-sm font-extrabold text-sky-300 mb-2 flex items-center gap-2">
+          <span>⚙️</span> Guiado Lineal (Ø25 + LMH25LUU)
+        </h3>
+        <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+          Las <strong>8 barras cromadas de Ø25×600 mm</strong> y los <strong>8 rodamientos LMH25LUU</strong> (2 por cilindro) garantizan un descenso perfectamente paralelo en los 400 mm de carrera, absorbiendo toda carga lateral y evitando que los bloques de balsa se desalineen o se marquen.
+        </p>
+      </article>
+
+      <article class="glass-panel rounded-2xl p-4 border-t-4 border-t-emerald-400">
+        <h3 class="text-sm font-extrabold text-emerald-300 mb-2 flex items-center gap-2">
+          <span>⚖️</span> Comparativa de Cilindros (6 bar)
+        </h3>
+        <ul class="text-xs sm:text-sm text-slate-300 space-y-1.5">
+          <li>
+            <strong class="text-emerald-300">DSBC-50-400:</strong> ~118 kgf por cilindro (<span class="mono text-white">~236 kgf</span> por plato). Ideal para encolado firme y bloques gruesos de balsa.
+          </li>
+          <li>
+            <strong class="text-sky-300">DSBC-32-400:</strong> ~48 kgf por cilindro (<span class="mono text-white">~96 kgf</span> por plato). Opción compacta para laminado liviano o empaque/sellado.
+          </li>
+        </ul>
+      </article>
+    </section>
+
+  </div>
+
+  <script>
+    // Estado global de la simulación
+    const state = {
+      playing: true,
+      speed: 1.0,
+      model: '50',        // '50' o '32'
+      progress: 0,        // 0.0 (arriba) a 1.0 (prensado)
+      phaseIndex: 0,      // 0: Avance, 1: Prensado, 2: Retorno, 3: Reposo
+      phaseTimer: 0,
+      lastTime: performance.now()
+    };
+
+    // Referencias DOM
+    const platen1 = document.getElementById('platen1');
+    const platen2 = document.getElementById('platen2');
+    const rods = ['rod1', 'rod2', 'rod3', 'rod4'].map(id => document.getElementById(id));
+    const balsa1 = document.getElementById('balsaGroup1');
+    const balsa2 = document.getElementById('balsaGroup2');
+    const clampFx = document.getElementById('clampFx');
+
+    const ledV1 = document.getElementById('ledV1');
+    const ledV2 = document.getElementById('ledV2');
+    const v1AdvPipe = document.getElementById('v1AdvPipe');
+    const v1RetPipe = document.getElementById('v1RetPipe');
+    const v2AdvPipe = document.getElementById('v2AdvPipe');
+    const v2RetPipe = document.getElementById('v2RetPipe');
+
+    const telPhase = document.getElementById('telPhase');
+    const phaseDot = document.getElementById('phaseDot');
+    const telSolenoid = document.getElementById('telSolenoid');
+    const solLedDash = document.getElementById('solLedDash');
+    const telStroke = document.getElementById('telStroke');
+    const telForceSingle = document.getElementById('telForceSingle');
+    const telForceGroup = document.getElementById('telForceGroup');
+
+    const btnPlay = document.getElementById('btnPlay');
+    const playIcon = document.getElementById('playIcon');
+    const playLabel = document.getElementById('playLabel');
+    const btnStep = document.getElementById('btnStep');
+    const speedSlider = document.getElementById('speedSlider');
+    const speedVal = document.getElementById('speedVal');
+    const btnDSBC50 = document.getElementById('btnDSBC50');
+    const btnDSBC32 = document.getElementById('btnDSBC32');
+
+    // Recorrido visual máximo en píxeles (antes de comprimir balsa)
+    const MAX_TRAVEL_PX = 98;
+    const BASE_ROD_HEIGHT = 34;
+
+    // Función suave de aceleración/desaceleración (amortiguación neumática)
+    function easeInOutQuad(t) {
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    }
+
+    function updateModelUI() {
+      const is50 = state.model === '50';
+      btnDSBC50.className = is50
+        ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500 text-slate-950 transition'
+        : 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
+      btnDSBC32.className = !is50
+        ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-400 text-slate-950 transition'
+        : 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
+
+      const single = is50 ? '~118 kgf' : '~48 kgf';
+      const group = is50 ? '~236 kgf' : '~96 kgf';
+      telForceSingle.textContent = single;
+      telForceGroup.textContent = group;
+
+      document.querySelectorAll('.svgCylLabel').forEach(el => {
+        el.textContent = is50 ? 'Ø50 · 400mm' : 'Ø32 · 400mm';
+      });
+    }
+
+    function renderVisuals() {
+      const eased = easeInOutQuad(state.progress);
+      const yOffset = eased * MAX_TRAVEL_PX;
+
+      // Compresión sutil de la madera balsa durante el prensado
+      const isPressing = state.phaseIndex === 1;
+      const compressionPx = isPressing ? 4.5 : (state.progress > 0.94 ? (state.progress - 0.94) / 0.06 * 4.5 : 0);
+
+      // Mover platos y rodamientos LMH25LUU
+      platen1.setAttribute('transform', `translate(0, ${yOffset + compressionPx})`);
+      platen2.setAttribute('transform', `translate(0, ${yOffset + compressionPx})`);
+
+      // Extender vástagos
+      const rodH = BASE_ROD_HEIGHT + yOffset + compressionPx;
+      rods.forEach(r => r.setAttribute('height', rodH.toFixed(1)));
+
+      // Comprimir visualmente los bloques de balsa desde su base fija (y=362)
+      const scaleY = 1 - (compressionPx / 44);
+      const balsaShiftY = 362 * (1 - scaleY);
+      balsa1.setAttribute('transform', `translate(0, ${balsaShiftY.toFixed(2)}) scale(1, ${scaleY.toFixed(3)})`);
+      balsa2.setAttribute('transform', `translate(0, ${balsaShiftY.toFixed(2)}) scale(1, ${scaleY.toFixed(3)})`);
+
+      // Etiqueta de prensado
+      clampFx.setAttribute('opacity', isPressing ? '1' : '0');
+      const groupForce = state.model === '50' ? '~236 kgf' : '~96 kgf';
+      clampFx.children[0].textContent = `▼ PRENSANDO / CURANDO (${groupForce}) ▼`;
+      clampFx.children[1].textContent = `▼ PRENSANDO / CURANDO (${groupForce}) ▼`;
+
+      // Telemetría de carrera (0 - 400 mm)
+      telStroke.textContent = `${Math.round(eased * 400)} mm`;
+
+      // Estado de válvulas, LEDs y flujo de aire
+      const energized = state.phaseIndex === 0 || state.phaseIndex === 1;
+      const returning = state.phaseIndex === 2;
+
+      ledV1.setAttribute('fill', energized ? '#22c55e' : '#334155');
+      ledV2.setAttribute('fill', energized ? '#22c55e' : '#334155');
+      ledV1.setAttribute('class', energized ? 'led-glow-on' : 'led-glow-off');
+      ledV2.setAttribute('class', energized ? 'led-glow-on' : 'led-glow-off');
+
+      solLedDash.className = energized
+        ? 'w-3.5 h-3.5 rounded-full bg-emerald-400 shadow-lg shadow-emerald-400/60'
+        : 'w-3.5 h-3.5 rounded-full bg-slate-600';
+      telSolenoid.textContent = energized ? 'ON (Energizadas)' : 'OFF (Retorno resorte)';
+      telSolenoid.className = energized
+        ? 'mono text-base sm:text-lg font-bold text-emerald-400 mt-0.5'
+        : 'mono text-base sm:text-lg font-bold text-slate-400 mt-0.5';
+
+      // Animación de mangueras neumáticas
+      if (energized) {
+        v1AdvPipe.setAttribute('opacity', '1');
+        v2AdvPipe.setAttribute('opacity', '1');
+        v1AdvPipe.classList.add('air-dash');
+        v2AdvPipe.classList.add('air-dash');
+        v1RetPipe.setAttribute('opacity', '0.2');
+        v2RetPipe.setAttribute('opacity', '0.2');
+        v1RetPipe.classList.remove('air-dash-rev');
+        v2RetPipe.classList.remove('air-dash-rev');
+      } else if (returning) {
+        v1AdvPipe.setAttribute('opacity', '0.2');
+        v2AdvPipe.setAttribute('opacity', '0.2');
+        v1AdvPipe.classList.remove('air-dash');
+        v2AdvPipe.classList.remove('air-dash');
+        v1RetPipe.setAttribute('opacity', '1');
+        v2RetPipe.setAttribute('opacity', '1');
+        v1RetPipe.classList.add('air-dash-rev');
+        v2RetPipe.classList.add('air-dash-rev');
+      } else {
+        v1AdvPipe.setAttribute('opacity', '0.25');
+        v2AdvPipe.setAttribute('opacity', '0.25');
+        v1RetPipe.setAttribute('opacity', '0.25');
+        v2RetPipe.setAttribute('opacity', '0.25');
+        v1AdvPipe.classList.remove('air-dash');
+        v2AdvPipe.classList.remove('air-dash');
+        v1RetPipe.classList.remove('air-dash-rev');
+        v2RetPipe.classList.remove('air-dash-rev');
+      }
+
+      // Etiqueta de fase
+      const phases = [
+        { name: 'AVANCE',   color: 'text-sky-300',     dot: 'bg-sky-400 shadow-sky-400/50' },
+        { name: 'PRENSADO', color: 'text-amber-300',   dot: 'bg-amber-400 shadow-amber-400/50' },
+        { name: 'RETORNO',  color: 'text-teal-300',    dot: 'bg-teal-400 shadow-teal-400/50' },
+        { name: 'REPOSO',   color: 'text-slate-300',   dot: 'bg-slate-400 shadow-slate-400/30' }
+      ];
+      const p = phases[state.phaseIndex];
+      telPhase.textContent = p.name;
+      telPhase.className = `text-base sm:text-lg font-extrabold mt-0.5 ${p.color}`;
+      phaseDot.className = `w-3.5 h-3.5 rounded-full shadow-lg ${p.dot}`;
+    }
+
+    // Bucle principal de animación continua (requestAnimationFrame)
+    function loop(now) {
+      const rawDt = (now - state.lastTime) / 1000;
+      state.lastTime = now;
+      const dt = Math.min(rawDt, 0.05) * state.speed;
+
+      if (state.playing) {
+        if (state.phaseIndex === 0) {
+          // Avance hacia los bloques de balsa
+          state.progress += dt * 0.72;
+          if (state.progress >= 1) {
+            state.progress = 1;
+            state.phaseIndex = 1;
+            state.phaseTimer = 0;
+          }
+        } else if (state.phaseIndex === 1) {
+          // Tiempo de prensado / curado
+          state.phaseTimer += dt;
+          if (state.phaseTimer >= 1.35) {
+            state.phaseIndex = 2;
+          }
+        } else if (state.phaseIndex === 2) {
+          // Retorno rápido por muelle de válvula 5/2
+          state.progress -= dt * 0.85;
+          if (state.progress <= 0) {
+            state.progress = 0;
+            state.phaseIndex = 3;
+            state.phaseTimer = 0;
+          }
+        } else {
+          // Reposo breve antes de iniciar nuevo ciclo
+          state.phaseTimer += dt;
+          if (state.phaseTimer >= 0.75) {
+            state.phaseIndex = 0;
+          }
+        }
+      }
+
+      renderVisuals();
+      requestAnimationFrame(loop);
+    }
+
+    // Eventos de controles
+    btnPlay.addEventListener('click', () => {
+      state.playing = !state.playing;
+      playIcon.textContent = state.playing ? '⏸' : '▶';
+      playLabel.textContent = state.playing ? 'Pausar' : 'Reanudar';
+    });
+
+    btnStep.addEventListener('click', () => {
+      state.playing = false;
+      playIcon.textContent = '▶';
+      playLabel.textContent = 'Reanudar';
+      state.phaseIndex = (state.phaseIndex + 1) % 4;
+      state.phaseTimer = 0;
+      state.progress = (state.phaseIndex === 1 || state.phaseIndex === 2) ? 1 : 0;
+      renderVisuals();
+    });
+
+    speedSlider.addEventListener('input', (e) => {
+      state.speed = parseFloat(e.target.value);
+      speedVal.textContent = `${state.speed.toFixed(1)}×`;
+    });
+
+    btnDSBC50.addEventListener('click', () => {
+      state.model = '50';
+      updateModelUI();
+      renderVisuals();
+    });
+
+    btnDSBC32.addEventListener('click', () => {
+      state.model = '32';
+      updateModelUI();
+      renderVisuals();
+    });
+
+    // Arranque inmediato al cargar la página
+    updateModelUI();
+    renderVisuals();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
